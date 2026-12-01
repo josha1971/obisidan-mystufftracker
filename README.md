@@ -9,7 +9,7 @@ Catalog your possessions inside your vault. Every **category** and every **item*
 
 ## Status and import
 - Each item has a **Status**: Keep, To confirm, To decide or Let go. The dashboard can filter by it.
-- **Import from JSON** (upload icon in the sidebar, or the command) takes `{"categories":[{"name","notes","items":[{"name","quantity","status","value","location","notes"}]}]}`, shows a preview, then creates the notes. Only `name` is required.
+- **Import from JSON** (upload icon in the sidebar, or the command) takes `{"categories":[{"name","notes","items":[{"name","quantity","status","value","location","notes"}]}]}`, shows a preview, then **replaces everything**: existing categories and items in the storage folder are moved to trash and only the JSON's contents are kept. Only `name` is required.
 
 ## Storage layout
 ```

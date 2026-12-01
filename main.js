@@ -89,16 +89,16 @@ class FolderModal extends Modal {
 /* ---------- confirm ---------- */
 
 class ConfirmModal extends Modal {
-  constructor(app, title, message, onConfirm) {
+  constructor(app, title, message, onConfirm, label) {
     super(app);
-    this.title = title; this.message = message; this.onConfirm = onConfirm;
+    this.title = title; this.message = message; this.onConfirm = onConfirm; this.label = label || "Delete";
   }
   onOpen() {
     const { contentEl } = this;
     contentEl.createEl("h3", { text: this.title });
     contentEl.createEl("p", { text: this.message });
     new Setting(contentEl)
-      .addButton((b) => b.setButtonText("Delete").setWarning().onClick(async () => {
+      .addButton((b) => b.setButtonText(this.label).setWarning().onClick(async () => {
         this.close();
         await this.onConfirm();
       }))
@@ -240,7 +240,7 @@ class ImportModal extends Modal {
     this.modalEl.addClass("mst-modal");
     contentEl.createEl("h3", { text: "Import from JSON" });
     contentEl.createEl("p", {
-      text: "Paste JSON, then press Preview. Nothing is written until you confirm. Only \"name\" is required for items and categories.",
+      text: "Paste JSON, then press Preview. Importing REPLACES everything: all existing categories and items in your storage folder are moved to trash and only what is in the JSON is kept. Only \"name\" is required.",
       cls: "setting-item-description",
     });
     const wrap = contentEl.createDiv({ cls: "mst-notes-field" });
@@ -253,7 +253,7 @@ class ImportModal extends Modal {
     this.importBtn = null;
     this.buttons.addButton((b) => {
       this.importBtn = b;
-      b.setButtonText("Import").setCta().setDisabled(true).onClick(() => this.doImport());
+      b.setButtonText("Replace all & import").setCta().setDisabled(true).onClick(() => this.doImport());
     });
     this.buttons.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
   }
@@ -268,26 +268,35 @@ class ImportModal extends Modal {
     if (this.importBtn) this.importBtn.setDisabled(!(plan && !plan.fatal && plan.items.length + plan.newCategories.length > 0));
     if (!plan) return;
     if (plan.fatal) { el.createDiv({ text: plan.fatal, cls: "mst-error" }); return; }
-    el.createDiv({ text: `${plan.newCategories.length} new categor${plan.newCategories.length === 1 ? "y" : "ies"}, ${plan.reusedCategories} existing reused, ${plan.items.length} item${plan.items.length === 1 ? "" : "s"} to create.`, cls: "mst-preview-summary" });
-    if (plan.newCategories.length) el.createDiv({ text: "New: " + plan.newCategories.map((c) => c.name).join(", "), cls: "setting-item-description" });
+    el.createDiv({ text: `Will create ${plan.newCategories.length} categor${plan.newCategories.length === 1 ? "y" : "ies"} and ${plan.items.length} item${plan.items.length === 1 ? "" : "s"}.`, cls: "mst-preview-summary" });
+    if (plan.removeCategories + plan.removeItems > 0) {
+      el.createDiv({ text: `Replaces what is there now: ${plan.removeCategories} existing categor${plan.removeCategories === 1 ? "y" : "ies"} and ${plan.removeItems} existing item${plan.removeItems === 1 ? "" : "s"} will be moved to trash.`, cls: "mst-error" });
+    }
     if (plan.warnings.length) {
       const ul = el.createEl("ul", { cls: "mst-warnings" });
       plan.warnings.slice(0, 30).forEach((w) => ul.createEl("li", { text: w }));
       if (plan.warnings.length > 30) ul.createEl("li", { text: `…and ${plan.warnings.length - 30} more` });
     }
   }
-  async doImport() {
+  doImport() {
     if (!this.plan || this.plan.fatal) return;
-    this.importBtn.setDisabled(true);
-    try {
-      const res = await this.plugin.runImport(this.plan);
-      new Notice(`Imported ${res.items} items and ${res.categories} new categories.`);
-      this.close();
-    } catch (e) {
-      console.error(e);
-      new Notice("Import failed: " + e.message);
-      this.importBtn.setDisabled(false);
-    }
+    const run = async () => {
+      this.importBtn.setDisabled(true);
+      try {
+        const res = await this.plugin.runImport(this.plan);
+        new Notice(`Imported ${res.items} items in ${res.categories} categories.`);
+        this.close();
+      } catch (e) {
+        console.error(e);
+        new Notice("Import failed: " + e.message);
+        this.importBtn.setDisabled(false);
+      }
+    };
+    const { removeCategories: rc, removeItems: ri } = this.plan;
+    if (rc + ri === 0) { run(); return; }
+    new ConfirmModal(this.app, "Replace everything?",
+      `${rc} categories and ${ri} items currently in your storage folder will be moved to trash, then the JSON is imported.`,
+      run, "Replace").open();
   }
   onClose() { this.contentEl.empty(); }
 }
@@ -673,25 +682,22 @@ module.exports = class MyStuffTrackerPlugin extends Plugin {
 
   /* bulk import */
   buildImportPlan(text) {
-    const plan = { fatal: "", newCategories: [], reusedCategories: 0, items: [], warnings: [] };
+    const plan = { fatal: "", newCategories: [], removeCategories: this.getCategories().length, removeItems: this.getItems().length, items: [], warnings: [] };
     let data;
     try { data = JSON.parse(text); } catch (e) { plan.fatal = "That is not valid JSON: " + e.message; return plan; }
     const cats = Array.isArray(data) ? data : data && Array.isArray(data.categories) ? data.categories : null;
     if (!cats) { plan.fatal = 'Expected {"categories": [...]} (or a top-level array of categories).'; return plan; }
 
-    const existing = new Map(this.getCategories().map((c) => [c.name.toLowerCase(), c.name]));
     const planned = new Map(); // lower -> final name
     cats.forEach((c, ci) => {
       const cname = sanitizeName(c && c.name);
       if (!cname) { plan.warnings.push(`Category #${ci + 1} has no name; skipped with its items.`); return; }
       const key = cname.toLowerCase();
-      let finalName = existing.get(key) || planned.get(key);
+      let finalName = planned.get(key);
       if (!finalName) {
         finalName = cname;
         planned.set(key, cname);
         plan.newCategories.push({ name: cname, notes: typeof c.notes === "string" ? c.notes : "" });
-      } else if (existing.has(key)) {
-        plan.reusedCategories++;
       }
       const items = Array.isArray(c.items) ? c.items : [];
       items.forEach((it, ii) => {
@@ -717,6 +723,9 @@ module.exports = class MyStuffTrackerPlugin extends Plugin {
   async runImport(plan) {
     await this.ensureFolders();
     const root = this.getRootPath();
+    for (const f of [...this.getItems().map((i) => i.file), ...this.getCategories().map((c) => c.file)]) {
+      await this.app.fileManager.trashFile(f);
+    }
     for (const c of plan.newCategories) {
       await this.app.vault.create(this.uniquePath(`${root}/Categories`, c.name),
         `---\ntype: ${CAT_TYPE}\n---\n${c.notes.trim() ? "\n" + c.notes.trim() + "\n" : ""}`);
