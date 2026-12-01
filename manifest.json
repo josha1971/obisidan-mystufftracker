@@ -1,7 +1,7 @@
 {
   "id": "my-stuff-tracker",
   "name": "My Stuff Tracker",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "minAppVersion": "1.4.10",
   "description": "Catalog your possessions. Categories and items are stored as notes in a folder you choose, with a dashboard to browse them.",
   "author": "Josh Anderson",

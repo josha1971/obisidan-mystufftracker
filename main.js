@@ -33,6 +33,18 @@ function toNumber(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+/* Enter saves a modal (Cmd/Ctrl+Enter also works inside multi-line fields). */
+function bindEnterToSave(modal, submit) {
+  modal.scope.register([], "Enter", (evt) => {
+    if (evt.isComposing) return;
+    const t = evt.target;
+    if (t instanceof HTMLTextAreaElement || t instanceof HTMLButtonElement || t instanceof HTMLSelectElement) return;
+    submit();
+    return false;
+  });
+  modal.scope.register(["Mod"], "Enter", () => { submit(); return false; });
+}
+
 /* ---------- folder picking ---------- */
 
 class FolderSuggest extends AbstractInputSuggest {
@@ -62,6 +74,7 @@ class FolderModal extends Modal {
   }
   onOpen() {
     const { contentEl } = this;
+    bindEnterToSave(this, () => this.submit());
     contentEl.createEl("h3", { text: "Choose storage folder" });
     contentEl.createEl("p", {
       text: "All category and item notes are stored here. Pick an existing folder or type a new name; it is created if missing.",
@@ -72,16 +85,17 @@ class FolderModal extends Modal {
       new FolderSuggest(this.app, t.inputEl);
     });
     new Setting(contentEl)
-      .addButton((b) => b.setButtonText("Save").setCta().onClick(async () => {
-        const path = normalizePath(this.value.trim());
-        if (!this.value.trim() || path === "/" || path === ".") {
-          new Notice("Please enter a folder name.");
-          return;
-        }
-        this.close();
-        await this.onSubmit(path);
-      }))
+      .addButton((b) => b.setButtonText("Save").setCta().onClick(() => this.submit()))
       .addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
+  }
+  async submit() {
+    const path = normalizePath(this.value.trim());
+    if (!this.value.trim() || path === "/" || path === ".") {
+      new Notice("Please enter a folder name.");
+      return;
+    }
+    this.close();
+    await this.onSubmit(path);
   }
   onClose() { this.contentEl.empty(); }
 }
@@ -120,6 +134,7 @@ class CategoryModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     this.modalEl.addClass("mst-modal");
+    bindEnterToSave(this, () => this.submit());
     contentEl.createEl("h3", { text: this.existing ? "Edit category" : "New category" });
     new Setting(contentEl).setName("Name").addText((t) => {
       t.setValue(this.name).onChange((v) => (this.name = v));
@@ -131,11 +146,15 @@ class CategoryModal extends Modal {
     ta.value = this.notes;
     ta.addEventListener("input", () => (this.notes = ta.value));
     new Setting(contentEl)
-      .addButton((b) => b.setButtonText("Save").setCta().onClick(async () => {
-        const ok = await this.plugin.saveCategory(this.existing, this.name, this.notes);
-        if (ok) this.close();
-      }))
+      .addButton((b) => b.setButtonText("Save").setCta().onClick(() => this.submit()))
       .addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
+  }
+  async submit() {
+    if (this.saving) return;
+    this.saving = true;
+    const ok = await this.plugin.saveCategory(this.existing, this.name, this.notes);
+    this.saving = false;
+    if (ok) this.close();
   }
   onClose() { this.contentEl.empty(); }
 }
@@ -154,6 +173,7 @@ class ItemModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     this.modalEl.addClass("mst-modal");
+    bindEnterToSave(this, () => this.submit());
     contentEl.createEl("h3", { text: this.existing ? "Edit item" : "New item" });
     const d = this.data;
 
@@ -193,10 +213,7 @@ class ItemModal extends Modal {
     ta.addEventListener("input", () => (d.notes = ta.value));
 
     const row = new Setting(contentEl);
-    row.addButton((b) => b.setButtonText("Save").setCta().onClick(async () => {
-      const ok = await this.plugin.saveItem(this.existing, d);
-      if (ok) this.close();
-    }));
+    row.addButton((b) => b.setButtonText("Save").setCta().onClick(() => this.submit()));
     row.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
     if (this.existing) {
       row.addButton((b) => b.setButtonText("Open note").onClick(() => {
@@ -210,6 +227,13 @@ class ItemModal extends Modal {
         }).open();
       }));
     }
+  }
+  async submit() {
+    if (this.saving) return;
+    this.saving = true;
+    const ok = await this.plugin.saveItem(this.existing, this.data);
+    this.saving = false;
+    if (ok) this.close();
   }
   onClose() { this.contentEl.empty(); }
 }
