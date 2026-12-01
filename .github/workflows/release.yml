@@ -1,0 +1,27 @@
+# Publishes a GitHub release whenever the version in manifest.json changes.
+# BRAT (and manual installs) pull main.js, manifest.json and styles.css from releases.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release if this version has none yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version manifest.json)
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists; nothing to do."
+          else
+            gh release create "$VERSION" main.js manifest.json styles.css \
+              --title "$VERSION" --notes "My Stuff Tracker $VERSION" --target "$GITHUB_SHA"
+          fi
