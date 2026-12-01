@@ -7,6 +7,10 @@ Catalog your possessions inside your vault. Every **category** and every **item*
 - Categories with notes; items with category, quantity, value, location and notes
 - Storage folder is chosen by you (required on first launch)
 
+## Status and import
+- Each item has a **Status**: Keep, To confirm, To decide or Let go. The dashboard can filter by it.
+- **Import from JSON** (upload icon in the sidebar, or the command) takes `{"categories":[{"name","notes","items":[{"name","quantity","status","value","location","notes"}]}]}`, shows a preview, then creates the notes. Only `name` is required.
+
 ## Storage layout
 ```
 <your folder>/

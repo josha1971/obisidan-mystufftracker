@@ -7,6 +7,7 @@ const {
 const VIEW_TYPE = "my-stuff-tracker-view";
 const CAT_TYPE = "stuff-category";
 const ITEM_TYPE = "stuff-item";
+const STATUSES = ["Keep", "To confirm", "To decide", "Let go"];
 const DEFAULT_SETTINGS = { folder: "", currency: "$" };
 
 /* ---------- helpers ---------- */
@@ -147,8 +148,8 @@ class ItemModal extends Modal {
     this.plugin = plugin;
     this.existing = existing; // item object or null
     this.data = existing
-      ? { name: existing.name, category: existing.category, quantity: existing.quantity ?? "", value: existing.value ?? "", location: existing.location || "", notes: existing.notes }
-      : { name: "", category: defaultCategory || "", quantity: 1, value: "", location: "", notes: "" };
+      ? { name: existing.name, category: existing.category, status: existing.status, quantity: existing.quantity ?? "", value: existing.value ?? "", location: existing.location || "", notes: existing.notes }
+      : { name: "", category: defaultCategory || "", status: "Keep", quantity: 1, value: "", location: "", notes: "" };
   }
   onOpen() {
     const { contentEl } = this;
@@ -167,6 +168,11 @@ class ItemModal extends Modal {
       cats.forEach((c) => dd.addOption(c.name, c.name));
       if (d.category && !cats.some((c) => c.name === d.category)) dd.addOption(d.category, d.category);
       dd.setValue(d.category || "").onChange((v) => (d.category = v));
+    });
+
+    new Setting(contentEl).setName("Status").addDropdown((dd) => {
+      STATUSES.forEach((st) => dd.addOption(st, st));
+      dd.setValue(d.status).onChange((v) => (d.status = v));
     });
 
     new Setting(contentEl).setName("Quantity").addText((t) => {
@@ -208,6 +214,84 @@ class ItemModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
+/* ---------- JSON import ---------- */
+
+const IMPORT_EXAMPLE = `{
+  "categories": [
+    {
+      "name": "Tools",
+      "notes": "Optional category notes",
+      "items": [
+        { "name": "Cordless drill", "quantity": 1, "status": "Keep", "value": 120, "location": "Garage", "notes": "Optional" }
+      ]
+    }
+  ]
+}`;
+
+class ImportModal extends Modal {
+  constructor(plugin) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.text = "";
+    this.plan = null;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    this.modalEl.addClass("mst-modal");
+    contentEl.createEl("h3", { text: "Import from JSON" });
+    contentEl.createEl("p", {
+      text: "Paste JSON, then press Preview. Nothing is written until you confirm. Only \"name\" is required for items and categories.",
+      cls: "setting-item-description",
+    });
+    const wrap = contentEl.createDiv({ cls: "mst-notes-field" });
+    this.ta = wrap.createEl("textarea", { attr: { rows: "12", placeholder: IMPORT_EXAMPLE, spellcheck: "false" } });
+    this.ta.addClass("mst-code");
+    this.ta.addEventListener("input", () => { this.text = this.ta.value; this.plan = null; this.renderPreview(); });
+    this.previewEl = contentEl.createDiv({ cls: "mst-preview" });
+    this.buttons = new Setting(contentEl);
+    this.buttons.addButton((b) => b.setButtonText("Preview").onClick(() => this.doPreview()));
+    this.importBtn = null;
+    this.buttons.addButton((b) => {
+      this.importBtn = b;
+      b.setButtonText("Import").setCta().setDisabled(true).onClick(() => this.doImport());
+    });
+    this.buttons.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
+  }
+  doPreview() {
+    this.plan = this.plugin.buildImportPlan(this.text);
+    this.renderPreview();
+  }
+  renderPreview() {
+    const el = this.previewEl;
+    el.empty();
+    const plan = this.plan;
+    if (this.importBtn) this.importBtn.setDisabled(!(plan && !plan.fatal && plan.items.length + plan.newCategories.length > 0));
+    if (!plan) return;
+    if (plan.fatal) { el.createDiv({ text: plan.fatal, cls: "mst-error" }); return; }
+    el.createDiv({ text: `${plan.newCategories.length} new categor${plan.newCategories.length === 1 ? "y" : "ies"}, ${plan.reusedCategories} existing reused, ${plan.items.length} item${plan.items.length === 1 ? "" : "s"} to create.`, cls: "mst-preview-summary" });
+    if (plan.newCategories.length) el.createDiv({ text: "New: " + plan.newCategories.map((c) => c.name).join(", "), cls: "setting-item-description" });
+    if (plan.warnings.length) {
+      const ul = el.createEl("ul", { cls: "mst-warnings" });
+      plan.warnings.slice(0, 30).forEach((w) => ul.createEl("li", { text: w }));
+      if (plan.warnings.length > 30) ul.createEl("li", { text: `…and ${plan.warnings.length - 30} more` });
+    }
+  }
+  async doImport() {
+    if (!this.plan || this.plan.fatal) return;
+    this.importBtn.setDisabled(true);
+    try {
+      const res = await this.plugin.runImport(this.plan);
+      new Notice(`Imported ${res.items} items and ${res.categories} new categories.`);
+      this.close();
+    } catch (e) {
+      console.error(e);
+      new Notice("Import failed: " + e.message);
+      this.importBtn.setDisabled(false);
+    }
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
 /* ---------- dashboard view ---------- */
 
 class StuffView extends ItemView {
@@ -217,6 +301,7 @@ class StuffView extends ItemView {
     this.selected = "__all__"; // "__all__", "__none__" (uncategorised) or category name
     this.search = "";
     this.sort = "name";
+    this.statusFilter = "__any__";
     this.renderToken = 0;
   }
   getViewType() { return VIEW_TYPE; }
@@ -276,7 +361,11 @@ class StuffView extends ItemView {
   renderSidebar(el) {
     const head = el.createDiv({ cls: "mst-sidebar-head" });
     head.createSpan({ text: "Categories", cls: "mst-sidebar-title" });
-    const add = head.createEl("button", { cls: "mst-icon-btn clickable-icon", attr: { "aria-label": "New category" } });
+    const tools = head.createDiv({ cls: "mst-sidebar-tools" });
+    const imp = tools.createEl("button", { cls: "mst-icon-btn clickable-icon", attr: { "aria-label": "Import JSON" } });
+    setIcon(imp, "upload");
+    imp.addEventListener("click", () => new ImportModal(this.plugin).open());
+    const add = tools.createEl("button", { cls: "mst-icon-btn clickable-icon", attr: { "aria-label": "New category" } });
     setIcon(add, "plus");
     add.addEventListener("click", () => new CategoryModal(this.plugin, null).open());
 
@@ -343,11 +432,18 @@ class StuffView extends ItemView {
     stat("Items", String(scoped.length));
     stat("Total quantity", String(totalQty));
     stat("Est. value", cur + totalVal.toLocaleString(undefined, { maximumFractionDigits: 2 }));
+    const undecided = scoped.filter((i) => i.status === "To confirm" || i.status === "To decide").length;
+    if (undecided) stat("Needs a decision", String(undecided));
     if (this.selected === "__all__") stat("Categories", String(this.categories.length));
 
     const bar = el.createDiv({ cls: "mst-toolbar" });
     const search = bar.createEl("input", { type: "search", placeholder: "Search items…", cls: "mst-search" });
     search.value = this.search;
+    const statusSel = bar.createEl("select", { cls: "dropdown" });
+    [["__any__", "All statuses"], ...STATUSES.map((x) => [x, x])].forEach(([v, l]) => {
+      const o = statusSel.createEl("option", { text: l, value: v });
+      if (v === this.statusFilter) o.selected = true;
+    });
     const sortSel = bar.createEl("select", { cls: "dropdown" });
     [["name", "Name"], ["value", "Value (high first)"], ["quantity", "Quantity"], ["recent", "Recently edited"]].forEach(([v, l]) => {
       const o = sortSel.createEl("option", { text: l, value: v });
@@ -356,6 +452,7 @@ class StuffView extends ItemView {
     const grid = el.createDiv({ cls: "mst-grid" });
     const draw = () => this.renderGrid(grid, scoped);
     search.addEventListener("input", () => { this.search = search.value; draw(); });
+    statusSel.addEventListener("change", () => { this.statusFilter = statusSel.value; draw(); });
     sortSel.addEventListener("change", () => { this.sort = sortSel.value; draw(); });
     draw();
   }
@@ -364,7 +461,8 @@ class StuffView extends ItemView {
     grid.empty();
     const q = this.search.trim().toLowerCase();
     let list = scoped.filter((i) =>
-      !q || [i.name, i.category, i.location, i.notes].some((s) => (s || "").toLowerCase().includes(q)));
+      (this.statusFilter === "__any__" || i.status === this.statusFilter) &&
+      (!q || [i.name, i.category, i.location, i.notes].some((s) => (s || "").toLowerCase().includes(q))));
     const sorters = {
       name: (a, b) => a.name.localeCompare(b.name),
       value: (a, b) => (b.value ?? -1) - (a.value ?? -1),
@@ -381,7 +479,9 @@ class StuffView extends ItemView {
     for (const item of list) {
       const card = grid.createDiv({ cls: "mst-card" });
       card.createDiv({ text: item.name, cls: "mst-card-title" });
-      if (this.selected === "__all__" && item.category) card.createSpan({ text: item.category, cls: "mst-pill" });
+      const pills = card.createDiv({ cls: "mst-pills" });
+      pills.createSpan({ text: item.status, cls: "mst-pill mst-status-" + item.status.toLowerCase().replace(/\s+/g, "-") });
+      if (this.selected === "__all__" && item.category) pills.createSpan({ text: item.category, cls: "mst-pill" });
       const meta = card.createDiv({ cls: "mst-card-meta" });
       if (item.quantity !== null) meta.createSpan({ text: `Qty ${item.quantity}` });
       if (item.value !== null) meta.createSpan({ text: `${cur}${item.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}` });
@@ -439,6 +539,10 @@ module.exports = class MyStuffTrackerPlugin extends Plugin {
     this.addCommand({ id: "new-category", name: "Add category", callback: async () => {
       if (!(await this.requireFolder())) return;
       new CategoryModal(this, null).open();
+    } });
+    this.addCommand({ id: "import-json", name: "Import from JSON", callback: async () => {
+      if (!(await this.requireFolder())) return;
+      new ImportModal(this).open();
     } });
     this.addSettingTab(new StuffSettingTab(this.app, this));
 
@@ -526,6 +630,7 @@ module.exports = class MyStuffTrackerPlugin extends Plugin {
         return {
           file: f, name: f.basename, notes: "",
           category: parseLink(fm.category),
+          status: STATUSES.includes(fm.status) ? fm.status : "Keep",
           quantity: toNumber(fm.quantity),
           value: toNumber(fm.value),
           location: fm.location ? String(fm.location) : "",
@@ -553,6 +658,70 @@ module.exports = class MyStuffTrackerPlugin extends Plugin {
       const fm = m ? m[0].replace(/\s*$/, "\n") : "";
       return fm + (notes.trim() ? "\n" + notes.trim() + "\n" : "");
     });
+  }
+
+
+  /* bulk import */
+  buildImportPlan(text) {
+    const plan = { fatal: "", newCategories: [], reusedCategories: 0, items: [], warnings: [] };
+    let data;
+    try { data = JSON.parse(text); } catch (e) { plan.fatal = "That is not valid JSON: " + e.message; return plan; }
+    const cats = Array.isArray(data) ? data : data && Array.isArray(data.categories) ? data.categories : null;
+    if (!cats) { plan.fatal = 'Expected {"categories": [...]} (or a top-level array of categories).'; return plan; }
+
+    const existing = new Map(this.getCategories().map((c) => [c.name.toLowerCase(), c.name]));
+    const planned = new Map(); // lower -> final name
+    cats.forEach((c, ci) => {
+      const cname = sanitizeName(c && c.name);
+      if (!cname) { plan.warnings.push(`Category #${ci + 1} has no name; skipped with its items.`); return; }
+      const key = cname.toLowerCase();
+      let finalName = existing.get(key) || planned.get(key);
+      if (!finalName) {
+        finalName = cname;
+        planned.set(key, cname);
+        plan.newCategories.push({ name: cname, notes: typeof c.notes === "string" ? c.notes : "" });
+      } else if (existing.has(key)) {
+        plan.reusedCategories++;
+      }
+      const items = Array.isArray(c.items) ? c.items : [];
+      items.forEach((it, ii) => {
+        const iname = sanitizeName(it && it.name);
+        if (!iname) { plan.warnings.push(`${cname}: item #${ii + 1} has no name; skipped.`); return; }
+        let status = "Keep";
+        if (it.status !== undefined) {
+          const match = STATUSES.find((x) => x.toLowerCase() === String(it.status).toLowerCase());
+          if (match) status = match; else plan.warnings.push(`${iname}: unknown status "${it.status}", using Keep.`);
+        }
+        const qty = toNumber(it.quantity), val = toNumber(it.value);
+        if (it.quantity !== undefined && it.quantity !== "" && qty === null) plan.warnings.push(`${iname}: quantity "${it.quantity}" is not a number; ignored.`);
+        if (it.value !== undefined && it.value !== "" && val === null) plan.warnings.push(`${iname}: value "${it.value}" is not a number; ignored.`);
+        plan.items.push({
+          name: iname, category: finalName, status, quantity: qty, value: val,
+          location: it.location ? String(it.location) : "", notes: typeof it.notes === "string" ? it.notes : "",
+        });
+      });
+    });
+    return plan;
+  }
+
+  async runImport(plan) {
+    await this.ensureFolders();
+    const root = this.getRootPath();
+    for (const c of plan.newCategories) {
+      await this.app.vault.create(this.uniquePath(`${root}/Categories`, c.name),
+        `---\ntype: ${CAT_TYPE}\n---\n${c.notes.trim() ? "\n" + c.notes.trim() + "\n" : ""}`);
+    }
+    for (const it of plan.items) {
+      const lines = ["---", `type: ${ITEM_TYPE}`, `status: ${JSON.stringify(it.status)}`];
+      if (it.category) lines.push(`category: ${JSON.stringify(`[[${it.category}]]`)}`);
+      if (it.quantity !== null) lines.push(`quantity: ${it.quantity}`);
+      if (it.value !== null) lines.push(`value: ${it.value}`);
+      if (it.location.trim()) lines.push(`location: ${JSON.stringify(it.location.trim())}`);
+      lines.push("---", "");
+      const body = it.notes.trim() ? "\n" + it.notes.trim() + "\n" : "";
+      await this.app.vault.create(this.uniquePath(`${root}/Items`, it.name), lines.join("\n") + body);
+    }
+    return { items: plan.items.length, categories: plan.newCategories.length };
   }
 
   /* category operations */
@@ -601,6 +770,7 @@ module.exports = class MyStuffTrackerPlugin extends Plugin {
     const val = toNumber(d.value);
     const apply = (fm) => {
       fm.type = ITEM_TYPE;
+      fm.status = STATUSES.includes(d.status) ? d.status : "Keep";
       if (d.category) fm.category = `[[${d.category}]]`; else delete fm.category;
       if (qty !== null) fm.quantity = qty; else delete fm.quantity;
       if (val !== null) fm.value = val; else delete fm.value;
