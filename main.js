@@ -476,21 +476,31 @@ class StuffView extends ItemView {
       return;
     }
     const cur = this.plugin.settings.currency;
+    const hasValue = list.some((i) => i.value !== null);
+    grid.toggleClass("has-value", hasValue);
+    const head = grid.createDiv({ cls: "mst-row mst-row-head" });
+    ["Item", "Category", "Status", "Qty"].forEach((t) => head.createDiv({ text: t, cls: "mst-col" }));
+    if (hasValue) head.createDiv({ text: "Value", cls: "mst-col mst-col-value" });
     for (const item of list) {
-      const card = grid.createDiv({ cls: "mst-card" });
-      card.createDiv({ text: item.name, cls: "mst-card-title" });
-      const pills = card.createDiv({ cls: "mst-pills" });
-      pills.createSpan({ text: item.status, cls: "mst-pill mst-status-" + item.status.toLowerCase().replace(/\s+/g, "-") });
-      if (this.selected === "__all__" && item.category) pills.createSpan({ text: item.category, cls: "mst-pill" });
-      const meta = card.createDiv({ cls: "mst-card-meta" });
-      if (item.quantity !== null) meta.createSpan({ text: `Qty ${item.quantity}` });
-      if (item.value !== null) meta.createSpan({ text: `${cur}${item.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}` });
-      if (item.location) meta.createSpan({ text: item.location });
+      const row = grid.createDiv({ cls: "mst-row" });
+      const main = row.createDiv({ cls: "mst-col mst-col-name" });
+      main.createDiv({ text: item.name, cls: "mst-row-title" });
+      const sub = [];
+      if (item.location) sub.push(item.location);
       if (item.notes.trim()) {
         const preview = item.notes.trim().replace(/\s+/g, " ");
-        card.createDiv({ text: preview.length > 120 ? preview.slice(0, 120) + "…" : preview, cls: "mst-card-notes" });
+        sub.push(preview.length > 100 ? preview.slice(0, 100) + "…" : preview);
       }
-      card.addEventListener("click", () => new ItemModal(this.plugin, item).open());
+      if (sub.length) main.createDiv({ text: sub.join(" · "), cls: "mst-row-sub" });
+      const cat = row.createDiv({ cls: "mst-col mst-col-cat" });
+      cat.setText(item.category || "Uncategorised");
+      const st = row.createDiv({ cls: "mst-col mst-col-status" });
+      st.createSpan({ text: item.status, cls: "mst-pill mst-status-" + item.status.toLowerCase().replace(/\s+/g, "-") });
+      row.createDiv({ cls: "mst-col mst-col-qty", text: item.quantity !== null ? String(item.quantity) : "–" });
+      if (hasValue) {
+        row.createDiv({ cls: "mst-col mst-col-value", text: item.value !== null ? `${cur}${item.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "–" });
+      }
+      row.addEventListener("click", () => new ItemModal(this.plugin, item).open());
     }
   }
 }
