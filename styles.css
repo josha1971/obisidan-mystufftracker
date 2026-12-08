@@ -81,3 +81,9 @@
   .mst-col-status { grid-area: status; text-align: right; }
   .mst-col-value { display: none; }
 }
+
+/* Keep the notes box reachable above the phone keyboard */
+.mst-modal { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.mst-modal .modal-content { padding-bottom: var(--size-4-8); }
+.mst-notes-field textarea { scroll-margin-bottom: 80px; }
+@media (max-width: 700px) { .mst-notes-field textarea { min-height: 7em; } }

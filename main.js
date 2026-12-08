@@ -45,6 +45,39 @@ function bindEnterToSave(modal, submit) {
   modal.scope.register(["Mod"], "Enter", () => { submit(); return false; });
 }
 
+/* On phones the on-screen keyboard covers the bottom of the screen without resizing the page.
+   Track the visible viewport so the popup shrinks to it, scrolls, and keeps the focused field in view. */
+function keepAboveKeyboard(modal) {
+  const vv = window.visualViewport;
+  const fit = () => {
+    if (!vv) return;
+    const c = modal.containerEl, m = modal.modalEl;
+    c.style.top = vv.offsetTop + "px";
+    c.style.bottom = "auto";
+    c.style.height = vv.height + "px";
+    m.style.maxHeight = Math.max(200, vv.height - 16) + "px";
+    m.style.overflowY = "auto";
+    const active = document.activeElement;
+    if (active && m.contains(active) && (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement)) {
+      active.scrollIntoView({ block: "nearest" });
+    }
+  };
+  const onFocus = (e) => {
+    if (!(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement)) return;
+    setTimeout(() => { fit(); e.target.scrollIntoView({ block: "center", behavior: "smooth" }); }, 350);
+  };
+  fit();
+  if (vv) { vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); }
+  modal.modalEl.addEventListener("focusin", onFocus);
+  const origClose = modal.onClose.bind(modal);
+  modal.onClose = () => {
+    if (vv) { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); }
+    modal.modalEl.removeEventListener("focusin", onFocus);
+    modal.containerEl.style.top = modal.containerEl.style.bottom = modal.containerEl.style.height = "";
+    origClose();
+  };
+}
+
 /* ---------- folder picking ---------- */
 
 class FolderSuggest extends AbstractInputSuggest {
@@ -75,6 +108,7 @@ class FolderModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     bindEnterToSave(this, () => this.submit());
+    keepAboveKeyboard(this);
     contentEl.createEl("h3", { text: "Choose storage folder" });
     contentEl.createEl("p", {
       text: "All category and item notes are stored here. Pick an existing folder or type a new name; it is created if missing.",
@@ -135,6 +169,7 @@ class CategoryModal extends Modal {
     const { contentEl } = this;
     this.modalEl.addClass("mst-modal");
     bindEnterToSave(this, () => this.submit());
+    keepAboveKeyboard(this);
     contentEl.createEl("h3", { text: this.existing ? "Edit category" : "New category" });
     new Setting(contentEl).setName("Name").addText((t) => {
       t.setValue(this.name).onChange((v) => (this.name = v));
@@ -174,6 +209,7 @@ class ItemModal extends Modal {
     const { contentEl } = this;
     this.modalEl.addClass("mst-modal");
     bindEnterToSave(this, () => this.submit());
+    keepAboveKeyboard(this);
     contentEl.createEl("h3", { text: this.existing ? "Edit item" : "New item" });
     const d = this.data;
 
@@ -262,6 +298,7 @@ class ImportModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     this.modalEl.addClass("mst-modal");
+    keepAboveKeyboard(this);
     contentEl.createEl("h3", { text: "Import from JSON" });
     contentEl.createEl("p", {
       text: "Paste JSON, then press Preview. Importing REPLACES everything: all existing categories and items in your storage folder are moved to trash and only what is in the JSON is kept. Only \"name\" is required.",
