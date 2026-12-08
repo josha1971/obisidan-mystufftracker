@@ -380,6 +380,9 @@ class StuffView extends ItemView {
 
   async onOpen() {
     this.contentEl.addClass("mst-view");
+    // Phones hide the ribbon, so expose quick actions in the view header too.
+    this.addAction("plus", "Add item", () => new ItemModal(this.plugin, null, this.currentCategory() ? this.currentCategory().name : "").open());
+    this.addAction("upload", "Import from JSON", () => new ImportModal(this.plugin).open());
     await this.refresh();
   }
   async onClose() { this.contentEl.empty(); }

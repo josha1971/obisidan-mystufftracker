@@ -1,18 +1,18 @@
-.mst-view { padding: 0; overflow: hidden; }
+.mst-view { padding: 0; overflow: hidden; container-type: inline-size; }
 .mst-layout { display: flex; height: 100%; }
 .mst-sidebar { width: 240px; flex-shrink: 0; border-right: 1px solid var(--background-modifier-border); padding: var(--size-4-3); overflow-y: auto; background: var(--background-secondary); }
 .mst-sidebar-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--size-4-2); }
 .mst-sidebar-title { font-size: var(--font-ui-smaller); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); font-weight: var(--font-semibold); }
 .mst-cat-list { display: flex; flex-direction: column; gap: 2px; }
 .mst-cat { display: flex; align-items: center; gap: var(--size-4-2); padding: var(--size-4-2) var(--size-4-3); border-radius: var(--radius-s); cursor: pointer; color: var(--text-normal); }
-.mst-cat:hover { background: var(--background-modifier-hover); }
+@media (hover: hover) { .mst-cat:hover { background: var(--background-modifier-hover); } }
 .mst-cat.is-active { background: var(--interactive-accent); color: var(--text-on-accent); }
 .mst-cat-icon { display: flex; }
 .mst-cat-icon svg { width: 16px; height: 16px; }
 .mst-cat-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mst-cat-count { font-size: var(--font-ui-smaller); opacity: .7; }
 
-.mst-main { flex: 1; min-width: 0; overflow-y: auto; padding: var(--size-4-5); }
+.mst-main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: var(--size-4-5); }
 .mst-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--size-4-3); margin-bottom: var(--size-4-3); }
 .mst-header h2 { margin: 0; }
 .mst-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-2); }
@@ -37,7 +37,7 @@
 .mst-notes-field textarea { width: 100%; resize: vertical; }
 
 /* Narrow screens (phones / portrait iPad splits): categories become a strip on top */
-@media (max-width: 700px) {
+@container (max-width: 700px) {
   .mst-layout { flex-direction: column; }
   .mst-sidebar { width: auto; border-right: 0; border-bottom: 1px solid var(--background-modifier-border); padding: var(--size-4-2); }
   .mst-cat-list { flex-direction: row; overflow-x: auto; gap: var(--size-4-2); padding-bottom: var(--size-4-1); }
@@ -56,13 +56,14 @@
 .mst-preview-summary { font-weight: var(--font-semibold); }
 .mst-error { color: var(--text-error); }
 .mst-warnings { color: var(--text-muted); font-size: var(--font-ui-smaller); padding-left: var(--size-4-5); }
-@media (max-width: 700px) { .mst-toolbar { flex-wrap: wrap; } }
+@container (max-width: 700px) { .mst-toolbar { flex-wrap: wrap; } }
 
 /* Item rows */
 .mst-grid { display: flex; flex-direction: column; gap: var(--size-4-2); --mst-cols: minmax(0, 1fr) 190px 110px 56px; }
 .mst-grid.has-value { --mst-cols: minmax(0, 1fr) 190px 110px 56px 90px; }
 .mst-row { display: grid; grid-template-columns: var(--mst-cols); align-items: center; gap: var(--size-4-4); background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-4) var(--size-4-5); min-height: 64px; cursor: pointer; }
-.mst-row:hover { border-color: var(--interactive-accent); }
+@media (hover: hover) { .mst-row:hover { border-color: var(--interactive-accent); } }
+.mst-row:active { border-color: var(--interactive-accent); }
 .mst-row-head { background: transparent; border: 0; min-height: 0; padding-top: 0; padding-bottom: 0; cursor: default; font-size: var(--font-ui-smaller); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
 .mst-row-head:hover { border: 0; }
 .mst-row-title { font-weight: var(--font-semibold); font-size: var(--font-ui-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -71,7 +72,7 @@
 .mst-col-qty, .mst-col-value { text-align: right; font-variant-numeric: tabular-nums; }
 .mst-pill { display: inline-block; font-size: var(--font-ui-smaller); border-radius: 999px; padding: 2px var(--size-4-3); background: var(--background-modifier-hover); white-space: nowrap; }
 
-@media (max-width: 700px) {
+@container (max-width: 700px) {
   .mst-row-head { display: none; }
   .mst-row, .mst-grid.has-value .mst-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name qty" "cat status"; row-gap: var(--size-4-2); }
   .mst-col-name { grid-area: name; }
@@ -87,3 +88,32 @@
 .mst-modal .modal-content { padding-bottom: var(--size-4-8); }
 .mst-notes-field textarea { scroll-margin-bottom: 80px; }
 @media (max-width: 700px) { .mst-notes-field textarea { min-height: 7em; } }
+
+/* ---- Mobile: touch targets, no iOS focus-zoom, safe areas, wrapping ---- */
+.mst-main { padding-bottom: calc(var(--size-4-5) + env(safe-area-inset-bottom)); }
+.mst-search, .mst-toolbar select, .mst-notes-field textarea, .mst-modal input, .mst-modal select { font-size: 16px; }
+.mst-icon-btn { min-width: 36px; min-height: 36px; }
+.mst-modal .setting-item-control { flex-wrap: wrap; justify-content: flex-end; }
+.mst-modal button { min-height: 36px; }
+.mst-code { font-size: 13px; }
+
+@container (max-width: 700px) {
+  .mst-sidebar-head { margin-bottom: var(--size-4-1); }
+  .mst-icon-btn { min-width: 40px; min-height: 40px; }
+  .mst-cat { min-height: 40px; padding: 0 var(--size-4-4); border-radius: 999px; }
+  .mst-cat-list::-webkit-scrollbar { display: none; }
+  .mst-header h2 { font-size: var(--h3-size); }
+  .mst-actions { width: 100%; }
+  .mst-actions button { flex: 1 1 auto; min-height: 40px; }
+  .mst-toolbar > * { min-height: 40px; }
+  .mst-search { flex: 1 1 100%; }
+  .mst-toolbar select { flex: 1 1 0; min-width: 0; }
+  .mst-stats { grid-template-columns: repeat(2, 1fr); }
+  .mst-row { padding: var(--size-4-3) var(--size-4-4); }
+  .mst-row-title { white-space: normal; }
+  .mst-row-sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .mst-setup { margin-top: 8vh; }
+}
+
+/* Phone popups: use the full width, sit near the top */
+.is-phone .mst-modal { width: 100vw; max-width: 100vw; margin: 0; border-radius: var(--radius-l); }
